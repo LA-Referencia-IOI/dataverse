@@ -61,6 +61,13 @@ class DarkPolicyTest {
     }
 
     @Test
+    void onlyNonRetryableStatusErrorsCount() {
+        assertFalse(DarkPolicy.statusErrorCounts(new DarkClient.StatusResult(null, "blockchain_error", "rpc down", true)));
+        assertTrue(DarkPolicy.statusErrorCounts(new DarkClient.StatusResult(null, "not_found", "no such ark", false)));
+        assertTrue(DarkPolicy.statusErrorCounts(null), "no result for the ARK");
+    }
+
+    @Test
     void tombstoneReportedByMinterIsKept() {
         StatusUpdate u = DarkPolicy.afterStatusCheck(DarkState.DRAFT, 2, DarkState.TOMBSTONE, null, 20);
         assertEquals(DarkState.TOMBSTONE, u.state());

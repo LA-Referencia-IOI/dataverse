@@ -149,6 +149,14 @@ sequenceDiagram
     S->>DB: status P
 ```
 
+### 4.3 Refresh
+
+`POST /api/admin/dark/refresh` runs in the background: pending reservations, status of D/U rows.
+
+Retries:
+
+- A row that fails `max-attempts` times in a row is *stuck*: it is retried once a day instead of on every run.
+- `POST /refresh/{id}` and `POST /assign/{id}` retry a row at once, whatever its attempts.
 
 ## 5. Admin API
 
@@ -178,7 +186,7 @@ Base path: `/api/admin/dark`. Like the rest of `/api/admin`, it has no authentic
 |---|---|---|
 | Reserve | `POST /arks/batch` | `authority_id`, `naan`, `items[].client_item_id`. Up to `batch-size` items. |
 | Send metadata | `PUT /arks/{ark}` | `authority_id`, `target`, `minimal_metadata` (Level 1 JSON), `original_metadata` (Level 2 XML), `metadata_schema` = `oai_datacite`, `metadata_media_type` = `application/xml`. `409` = in progress (see below). |
-| Status | `POST /arks/status/batch` | Falls back to `GET /arks/{ark}` on `404`/`405`. |
+| Status | `POST /arks/status/batch?view=state` | Only the state of each ARK. Falls back to `GET /arks/{ark}` on `404`/`405`. |
 | Tombstone | `DELETE /arks/{ark}` | A `409` (already tombstoned, or locked) is confirmed with `GET`. |
 
 
@@ -315,14 +323,14 @@ Schema changes follow the Dataverse convention for SQL upgrade scripts.
 | `client_item_id` | Normalized PID sent to the Minter; indexed. Locates the row after a destroy. |
 | `ark` | Compact ARK (`ark:<NAAN>/<id>`); unique; NULL while the reservation is pending. |
 | `status` | `R`, `D`, `U`, `P`, `T`. |
-| `target` | Target last reported by the Minter. |
+| `target` | Target sent in the last `PUT` the Minter accepted. |
 | `sent_version`, `sent_dataset_version_id`, `sent_revision` | Version, version id and optimistic-lock revision of the last metadata sent. A mismatch with the latest released version means a resend is pending (this covers `updatecurrent`, which keeps the version number). |
 | `attempts` | Consecutive failures (section 4.3); 0 after a success. |
 | `other_id_attempts` | Consecutive failed automatic `updatecurrent` runs (max 3). |
 | `last_error` | Last error, or NULL. Prefixes: `STUCK:` (status checks exhausted), `TOMBSTONE:` (tombstone not applied yet), `OTHER_ID:` (`updatecurrent` failed, or its 3 automatic retries are used up), `UNEXPECTED:` (failure a job did not expect; see section 9). No prefix: error returned by the Minter or connection failure. |
 | `tombstone_requested` | Set after the Minter confirms it (status T). |
 | `reservation_token`, `reservation_lease_until` | Claim of a pending reservation, so two processes do not reserve the same row. |
-| `metadata_cid`, `level1_cid`, `level2_cid` | CIDs reported by the Minter. |
+| `metadata_cid`, `level1_cid`, `level2_cid` | CIDs reported by the Minter. Not filled; pending. |
 | `row_version`, `created_at`, `updated_at` | Optimistic locking and timestamps (UTC, the JVM time zone of the container). |
 
 

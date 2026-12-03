@@ -185,8 +185,8 @@ class DarkServiceBeanTest {
     @Test
     void refreshRecordsEachStatus() throws Exception {
         DarkClient.StatusResult published = new DarkClient.StatusResult(
-                new DarkArkResponse(ARK, DarkState.PUBLISHED, null, null, null, null, null), null, null);
-        DarkClient.StatusResult notFound = new DarkClient.StatusResult(null, "not_found", "no such ark");
+                new DarkArkResponse(ARK, DarkState.PUBLISHED, null, null, null, null, null), null, null, false);
+        DarkClient.StatusResult notFound = new DarkClient.StatusResult(null, "not_found", "no such ark", false);
         when(rows.pendingStatus(anyInt())).thenReturn(List.of(new ArkRow(1L, ARK), new ArkRow(2L, "ark:12345/b"), new ArkRow(3L, "ark:12345/c")));
         when(client.statusBatch(List.of(ARK, "ark:12345/b", "ark:12345/c"))).thenReturn(Map.of(ARK, published, "ark:12345/b", notFound));
         when(rows.recordStatus(eq(1L), eq(published), anyInt())).thenReturn(DarkState.PUBLISHED);
@@ -585,7 +585,7 @@ class DarkServiceBeanTest {
     @Test
     void refreshOfOneDatasetChecksItsStatusIgnoringMaxAttempts() throws Exception {
         DarkClient.StatusResult published = new DarkClient.StatusResult(
-                new DarkArkResponse(ARK, DarkState.PUBLISHED, null, null, null, null, null), null, null);
+                new DarkArkResponse(ARK, DarkState.PUBLISHED, null, null, null, null, null), null, null, false);
         when(rows.find(ROW)).thenReturn(row(DarkState.DRAFT, ARK));
         when(client.statusBatch(List.of(ARK))).thenReturn(Map.of(ARK, published));
         when(rows.otherIdStatus(ROW)).thenReturn(released(true, false, 0));

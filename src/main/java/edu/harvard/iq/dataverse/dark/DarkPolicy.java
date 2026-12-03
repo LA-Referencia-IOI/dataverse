@@ -76,6 +76,14 @@ public final class DarkPolicy {
         };
     }
 
+    /**
+     * @return true if a failed status check counts towards {@code max-attempts}; a transient
+     *         failure the Minter marks as retryable (e.g. {@code blockchain_error}) does not
+     */
+    public static boolean statusErrorCounts(DarkClient.StatusResult status) {
+        return status == null || !status.retryable();
+    }
+
     /** Result of applying a status reported by the Minter to a local row. */
     public record StatusUpdate(DarkState state, int attempts, String lastError) {
     }

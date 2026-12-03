@@ -124,8 +124,11 @@ public class DarkClient {
     public record AuthorityInfo(boolean active, List<String> naans) {
     }
 
-    /** Status of one ARK: either {@code ark} or an error ({@code errorCode}, e.g. {@code not_found}). */
-    public record StatusResult(DarkArkResponse ark, String errorCode, String errorMessage) {
+    /**
+     * Status of one ARK: either {@code ark} or an error ({@code errorCode}, e.g. {@code not_found}).
+     * {@code retryable}: the Minter reported a transient failure (e.g. {@code blockchain_error}).
+     */
+    public record StatusResult(DarkArkResponse ark, String errorCode, String errorMessage, boolean retryable) {
         public boolean isError() {
             return ark == null;
         }
@@ -243,9 +246,10 @@ public class DarkClient {
     }
 
     /**
-     * Status of several ARKs through the (undocumented) {@code POST /arks/status/batch},
-     * in chunks of up to 100. Falls back to one {@code GET} per ARK if the endpoint
-     * does not exist ({@code 404}/{@code 405}).
+     * Status of several ARKs through {@code POST /arks/status/batch?view=state}, in chunks of
+     * up to 100. The state view returns only the ARK and its state, as the Minter recommends
+     * for polling. Falls back to one {@code GET} per ARK if the endpoint does not exist
+     * ({@code 404}/{@code 405}).
      *
      * @return map keyed by the compact ARK, in request order.
      */
@@ -258,7 +262,7 @@ public class DarkClient {
             chunk.forEach(list::add);
             JsonObject body = JsonUtil.createObjectBuilder().add("arks", list).build();
 
-            HttpResponse<String> response = send("POST", "/arks/status/batch", body, false);
+            HttpResponse<String> response = send("POST", "/arks/status/batch?view=state", body, false);
             if (response.statusCode() == 404 || response.statusCode() == 405) {
                 logger.fine("dARK status/batch not available (HTTP " + response.statusCode() + "), falling back to GET");
                 for (String ark : chunk) {
@@ -276,13 +280,14 @@ public class DarkClient {
                 String ark = DarkIds.normalizeArk(DarkArkResponse.string(r, "ark"));
                 if (r.containsKey("status") && !r.isNull("status")) {
                     try {
-                        out.put(ark, new StatusResult(parseArk(r.get("status")), null, null));
+                        out.put(ark, new StatusResult(parseArk(r.get("status")), null, null, false));
                     } catch (DarkException e) {
-                        out.put(ark, new StatusResult(null, INVALID_RESPONSE, e.getMessage()));
+                        out.put(ark, new StatusResult(null, INVALID_RESPONSE, e.getMessage(), false));
                     }
                 } else if (r.containsKey("error") && !r.isNull("error")) {
                     JsonObject e = r.getJsonObject("error");
-                    out.put(ark, new StatusResult(null, DarkArkResponse.string(e, "code"), DarkArkResponse.string(e, "message")));
+                    out.put(ark, new StatusResult(null, DarkArkResponse.string(e, "code"), DarkArkResponse.string(e, "message"),
+                            e.getBoolean("retryable", false)));
                 }
             }
         }
@@ -307,9 +312,11 @@ public class DarkClient {
 
     private StatusResult statusByGet(String ark) {
         try {
-            return new StatusResult(get(ark), null, null);
+            return new StatusResult(get(ark), null, null, false);
         } catch (DarkException e) {
-            return new StatusResult(null, e.isNotFound() ? "not_found" : "http_error", e.toLastError());
+            // No answer or a server error is transient; an answered 4xx is not.
+            boolean answered = e.getHttpStatus() >= 400 && e.getHttpStatus() < 500;
+            return new StatusResult(null, e.isNotFound() ? "not_found" : "http_error", e.toLastError(), !answered);
         }
     }
 

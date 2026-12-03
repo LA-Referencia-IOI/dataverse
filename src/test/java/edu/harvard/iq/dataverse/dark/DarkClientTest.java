@@ -52,7 +52,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DarkClientTest {
 
     /** A recorded request. */
-    record Req(String method, String path, Map<String, String> headers, String body) {
+    record Req(String method, String path, String query, Map<String, String> headers, String body) {
         JsonObject json() {
             return JsonUtil.getJsonObject(body);
         }
@@ -130,8 +130,9 @@ class DarkClientTest {
         int length = Integer.parseInt(headers.getOrDefault("content-length", "0"));
         String body = new String(in.readNBytes(length), StandardCharsets.UTF_8);
         String path = parts[1].contains("?") ? parts[1].substring(0, parts[1].indexOf('?')) : parts[1];
+        String query = parts[1].contains("?") ? parts[1].substring(parts[1].indexOf('?') + 1) : null;
 
-        Req req = new Req(parts[0], path, headers, body);
+        Req req = new Req(parts[0], path, query, headers, body);
         requests.add(req);
         Handler h = handlers.get(req.method() + " " + req.path());
         if (h == null) {
@@ -372,6 +373,7 @@ class DarkClientTest {
         assertTrue(r.get("ark:12345/b").isError());
         assertEquals("not_found", r.get("ark:12345/b").errorCode());
         assertEquals(2, requests.get(0).json().getJsonArray("arks").size());
+        assertEquals("view=state", requests.get(0).query(), "the light view the Minter recommends for polling");
     }
 
     @Test
@@ -386,6 +388,32 @@ class DarkClientTest {
         List<String> calls = new ArrayList<>();
         requests.forEach(q -> calls.add(q.method() + " " + q.path()));
         assertEquals(List.of("POST /api/v1/arks/status/batch", "GET /api/v1/arks/ark:12345/a", "GET /api/v1/arks/ark:12345/b"), calls);
+    }
+
+    @Test
+    void statusBatchReadsWhetherAnErrorIsRetryable() throws Exception {
+        handlers.put("POST /api/v1/arks/status/batch", req -> new Resp(200, "{\"results\":["
+                + "{\"ark\":\"ark:/12345/a\",\"error\":{\"code\":\"blockchain_error\",\"message\":\"rpc down\",\"retryable\":true}},"
+                + "{\"ark\":\"ark:/12345/b\",\"error\":{\"code\":\"not_found\",\"message\":\"no such ark\",\"retryable\":false}},"
+                + "{\"ark\":\"ark:/12345/c\",\"error\":{\"code\":\"other\",\"message\":\"no flag\"}}"
+                + "]}"));
+
+        Map<String, DarkClient.StatusResult> r = client().statusBatch(List.of("ark:12345/a", "ark:12345/b", "ark:12345/c"));
+
+        assertTrue(r.get("ark:12345/a").retryable());
+        assertFalse(r.get("ark:12345/b").retryable());
+        assertFalse(r.get("ark:12345/c").retryable(), "absent means not retryable");
+    }
+
+    @Test
+    void statusByGetIsRetryableOnlyWhenTheMinterDidNotAnswerProperly() throws Exception {
+        // No handler for status/batch -> 404 -> one GET per ARK
+        handlers.put("GET /api/v1/arks/ark:12345/a", req -> new Resp(503, "{\"detail\":\"down\"}"));
+
+        Map<String, DarkClient.StatusResult> r = client().statusBatch(List.of("ark:12345/a", "ark:12345/b"));
+
+        assertTrue(r.get("ark:12345/a").retryable(), "5xx");
+        assertFalse(r.get("ark:12345/b").retryable(), "404");
     }
 
     // ---- ARK records this version cannot read ----

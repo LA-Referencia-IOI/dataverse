@@ -89,6 +89,7 @@ public class Dark implements Serializable {
     @Column(name = "client_item_id", nullable = false, length = 100)
     private String clientItemId;
 
+    /** Target sent in the last PUT the Minter accepted. */
     @Column(length = 1024)
     private String target;
 
@@ -270,13 +271,13 @@ public class Dark implements Serializable {
         this.updatedAt = new Timestamp(System.currentTimeMillis());
     }
 
-    /** Copies state and CIDs from a Minter response; fields absent in the response are kept. */
+    /**
+     * Copies state and CIDs from a Minter response; fields absent in the response are kept.
+     * The target is not copied: the row keeps the one that was sent.
+     */
     public void applyResponse(DarkArkResponse response) {
         if (response.state() != null) {
             this.status = response.state();
-        }
-        if (response.target() != null) {
-            this.target = response.target();
         }
         if (response.metadataCid() != null) {
             this.metadataCid = response.metadataCid();

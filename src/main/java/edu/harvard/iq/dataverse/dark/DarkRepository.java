@@ -297,6 +297,7 @@ public class DarkRepository {
             return;
         }
         row.applyResponse(result.ark());
+        row.setTarget(plan.target());
         row.setSentVersion(plan.version());
         row.setSentDatasetVersionId(plan.datasetVersionId());
         row.setSentRevision(plan.revision());
@@ -363,7 +364,9 @@ public class DarkRepository {
         }
         row.setUpdatedAtNow();
         if (status == null || status.isError()) {
-            row.setAttempts(row.getAttempts() + 1);
+            if (DarkPolicy.statusErrorCounts(status)) {
+                row.setAttempts(row.getAttempts() + 1);
+            }
             row.setLastError(status == null ? "no status returned" : (status.errorCode() + ": " + status.errorMessage()));
             return row.getStatus();
         }
